@@ -313,6 +313,9 @@ pnpm link
   **Send** sends every queued note, this answer with them, and keeps the review open for more notes.
   **End** sends every queued note, this answer with them, and ends the review in the same request.
   **Send to Agent** and **Send & End** in the composer carry the answer the same way.
+  A page that lays out a question's options as its own cards marks them instead: `data-lavish-choices-for="<id>"` on the element that holds them and `data-lavish-choice="<option>"` on each card, every declared option exactly once.
+  Those cards are then the answer, one radio group that a click, a tap, Space or Enter picks from and the arrow keys, Home and End move through, with **Send**, **End** and **Other** right after them, and no question card is drawn for that question.
+  A group that misses an option, names one twice or names one the question does not declare is left as it is, and the question card is drawn.
   Both buttons stay disabled until an option is selected or a nonempty Other answer is written.
   The written answer is the composer's message box: it is typed or dictated, takes pasted, dropped, or picked images that go with the answer as its `attachments`, and Enter finishes writing without adding a line.
   An option carries no image, and an image that is still uploading or failed holds a send back as it does on an annotation card while **Other** is picked. A box hidden behind a picked option holds nothing back.

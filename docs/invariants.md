@@ -254,6 +254,8 @@ In this fork the review page is called Scrawl and wears the Code Goblins board's
   The answer is queued with no `data`, so nothing is appended and the prompt text is the option word for word.
   The card's Send and End only post `lavish:sendQueuedPrompts`, End with `endSession: true`, so every queued note goes with the answer and End submits them and the end together.
   The asker reads the answer from the poll's `prompt` column.
+  A question whose options the page marks (`data-lavish-choices-for` on a group holding one `data-lavish-choice` per option, checked by `marksEveryOption`) keeps the same card state and queue key, but the page's elements are its radios and its card is drawn right after the group without its own head or option list, so there is only ever one answer in play.
+  The SDK sets `role=radiogroup` and `role=radio` on them, and `isLavishAction` counts a marked radio as an action, so Annotate mode picks it instead of opening an annotation card.
   The card's state lives in the SDK and rides in the review state (`choices`, with the answer's note id and a written answer's image refs), so a reload restores a pick and follows its queued note again, and an answer already sent is restored as sent and never queued again.
   A written answer is the one message box (`mountWrittenAnswer`), so its images ride on the answer's note as `attachments`; an option is the page's own words and carries none.
   An image there that is not ready holds the card's Send and End while Other is picked, and is then reported as `card: true` in `lavish:selection` so a send from the panel asks the page first (`pageHoldsDraft`) and is refused by `lavish:commitDraft` like a card's.

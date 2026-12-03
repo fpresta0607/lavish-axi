@@ -191,6 +191,22 @@ export const PAGE_CHOICES_SNIPPET = `<script type="application/json" data-lavish
 }
 </script>`;
 
+// A page that lays out the options as its own cards marks them, and those cards are the answer.
+export const PAGE_MARKED_CHOICES_SNIPPET = `<script type="application/json" data-lavish-choices>
+{ "id": "poll-timeout", "question": "Fix the poll timeout next, or keep 300 s?",
+  "options": ["Fix it next", "Keep 300 s"], "recommended": "Fix it next" }
+</script>
+<section class="compare" data-lavish-choices-for="poll-timeout">
+  <article class="card option recommended" data-lavish-choice="Fix it next">
+    <h3>Fix it next <span class="recommendation">Recommended</span></h3>
+    <p>Polls stop timing out on slow links.</p>
+  </article>
+  <article class="card option" data-lavish-choice="Keep 300 s">
+    <h3>Keep 300 s</h3>
+    <p>No change: slow links keep retrying.</p>
+  </article>
+</section>`;
+
 // A small set of page shapes in the board's look. Each is plain HTML with the few classes the
 // page stylesheet styles; a page combines them freely.
 export const BOARD_PAGE_PATTERNS = [
@@ -386,7 +402,8 @@ export function createDesignOutput() {
         use_when:
           "The page asks him to pick one of a few options. Never build an answer form, a notes box or a send button of your own: the review page is the one place he answers. When he must pick several items from a list, such as findings to fix, use the input playbook's tracked batch, whose one button only queues.",
         snippet: PAGE_CHOICES_SNIPPET,
-        how: 'Put the declaration where the choices should appear, normally at the end of the page, as one question or a list of them. The review page draws each as the board draws a question: who asks, a plain radio list with the recommended option first and marked, Other for a written answer, and Send and End buttons. A pick sends nothing: it waits with his other notes on the page, and Send sends every note, the answer with them, and keeps the review open, while End sends them all and ends the review. His answer comes back as an ordinary prompt with tag "choice" whose prompt text is the option exactly as declared (or what he wrote for Other) and whose text is the question, so write each option as the answer itself, a short phrase, never a bare letter. `id` is required and stable. `recommended` must equal one of `options`. `asker` and `detail` are optional. Two to four options is the fleet\'s question contract.',
+        how: "Put the declaration where the choices should appear, normally at the end of the page, as one question or a list of them. The review page draws each as the board draws a question: who asks, a plain radio list with the recommended option first and marked, Other for a written answer, and Send and End buttons. A pick sends nothing: it waits with his other notes on the page, and Send sends every note, the answer with them, and keeps the review open, while End sends them all and ends the review. His answer comes back as an ordinary prompt with tag \"choice\" whose prompt text is the option exactly as declared (or what he wrote for Other) and whose text is the question, so write each option as the answer itself, a short phrase, never a bare letter. `id` is required and stable. `recommended` must equal one of `options`. `asker` and `detail` are optional. Two to four options is the fleet's question contract. When the page lays out the options as its own cards, mark them (marked_snippet) instead of drawing them twice: put `data-lavish-choices-for` with the question's `id` on the element that holds them and `data-lavish-choice` with each option exactly as declared on its card, every option once. Those cards then are the answer, a radio group picked by click, tap or keys, with Other, Send and End right after them, and no question card is drawn for that question. A group that misses an option, names one twice or names one not declared is left alone and the question card is drawn as before.",
+        marked_snippet: PAGE_MARKED_CHOICES_SNIPPET,
       },
     },
     design: {
