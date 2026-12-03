@@ -103,3 +103,37 @@ export function choiceAnswer(question, selection, written) {
   const option = String(selection).slice("option:".length);
   return question.options.includes(option) ? option : "";
 }
+
+/**
+ * Whether a page's own marked elements stand for a question's options: each option marked exactly
+ * once, by its text as declared (surrounding space aside), and nothing else marked. Only then do
+ * the page's elements become the answer; otherwise the question card is drawn as before.
+ *
+ * @param {{ options: string[] }} question
+ * @param {string[]} values the `data-lavish-choice` of each marked element in the group
+ * @returns {boolean}
+ */
+export function marksEveryOption(question, values) {
+  const marked = values.map((value) => String(value).trim());
+  return (
+    marked.length === question.options.length &&
+    question.options.every((option) => marked.filter((value) => value === option).length === 1)
+  );
+}
+
+/**
+ * Where a key moves the focus in a radio group of `count` choices: the arrows step and wrap, Home
+ * and End go to the ends. -1 for any other key.
+ *
+ * @param {string} key
+ * @param {number} index
+ * @param {number} count
+ * @returns {number}
+ */
+export function movedChoiceIndex(key, index, count) {
+  if (key === "ArrowDown" || key === "ArrowRight") return (index + 1) % count;
+  if (key === "ArrowUp" || key === "ArrowLeft") return (index - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return -1;
+}

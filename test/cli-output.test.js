@@ -255,6 +255,14 @@ test("design output gives the board look: two stylesheets, six page patterns and
   const { parsePageChoices } = await import("../src/page-choices.js");
   const declared = boardLook.choices.snippet.replace(/<\/?script[^>]*>/g, "");
   assert.equal(parsePageChoices(declared).length, 1);
+  // The marked snippet's own options are the answer: its group marks every option it declares.
+  const { marksEveryOption } = await import("../src/page-choices.js");
+  const marked = boardLook.choices.marked_snippet;
+  const [question] = parsePageChoices(marked.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]);
+  assert.match(marked, new RegExp(`data-lavish-choices-for="${question.id}"`));
+  const values = [...marked.matchAll(/data-lavish-choice="([^"]*)"/g)].map((match) => match[1]);
+  assert.equal(marksEveryOption(question, values), true);
+  assert.match(boardLook.choices.how, /data-lavish-choices-for/);
 });
 
 test("design output is the sole emitted concise explicit-background guidance", () => {

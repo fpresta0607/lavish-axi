@@ -5,7 +5,7 @@ import { watchBoardTips } from "./board-tips.js";
 import { createVoiceBubble, dictationKey, insertDictation, messageBoxHtml, voiceStatus } from "./message-box.js";
 import { pageDefaultsCss, pageSetsItsOwnColors } from "./page-colors.js";
 import * as mermaidHelpers from "./mermaid-node.js";
-import { choiceAnswer, orderedChoices, parsePageChoices } from "./page-choices.js";
+import { choiceAnswer, marksEveryOption, movedChoiceIndex, orderedChoices, parsePageChoices } from "./page-choices.js";
 import { tableCellTarget } from "./table-cell.js";
 
 export const LAVISH_INTERNAL_QUEUE_KEY = "_lavishQueueKey";
@@ -1436,8 +1436,9 @@ export function createArtifactSdk(
     return !!(el && el.closest && el.closest("[data-lavish-ui]"));
   }
 
+  // A page's own option that Scrawl made part of a radio group picks the option, as an action does.
   function isLavishAction(el) {
-    return !!(el && el.closest && el.closest("[data-lavish-action]"));
+    return !!(el && el.closest && el.closest("[data-lavish-action],[data-lavish-choice][role=radio]"));
   }
 
   // Native interactive controls (radios, checkboxes, inputs, selects, buttons,
@@ -3225,9 +3226,12 @@ export function createArtifactSdk(
   // is the one message box, so it is dictated and takes images as any note does. A card keeps its
   // state here rather than in its controls, so a reload can restore it and a redraw never loses a
   // half-made pick.
-  function createChoiceCard(question, host, index) {
+  // A page that lays out the options as its own elements and marks them (`marked`, see
+  // markedChoices) answers there instead: those elements are the radio group, and the card steps
+  // aside for a bar right after them with Send, End and Other, so a pick and its Send sit together.
+  function createChoiceCard(question, host, index, marked) {
     const form = document.createElement("form");
-    form.className = "question-card";
+    form.className = marked ? "inline-answer" : "question-card";
     const choices = orderedChoices(question);
     const asker = escapeAnnotationText(question.asker || "This page");
     const head =
@@ -3252,6 +3256,36 @@ export function createArtifactSdk(
         '"' +
         (selected ? " checked" : "") +
         ">";
+      const written =
+        '<div class="written-answer"' +
+        (card.selection === "other" ? "" : " hidden") +
+        '><div class="lavish-box"></div><p class="muted lavish-hint" role="status" hidden></p></div>';
+      // Beside the page's own options, Other is a button that opens the written answer, since the
+      // radio group is the page's.
+      const other = marked
+        ? '<button class="other-answer" type="button" aria-pressed="' +
+          (card.selection === "other") +
+          '">Other</button><span class="muted inline-hint"' +
+          (card.selection ? " hidden" : "") +
+          ">Pick an option above, then Send.</span>"
+        : "";
+      const actions =
+        '<div class="card-actions"><button class="primary send-decision" type="submit"' +
+        disabled +
+        ">" +
+        SEND_ICON +
+        'Send</button><button class="end-decision" type="submit"' +
+        disabled +
+        ">" +
+        EXIT_ICON +
+        "End</button>" +
+        other +
+        '</div><p class="question-pending question-outcome delivery" role="status"' +
+        (card.pending ? "" : " hidden") +
+        ">" +
+        CLOCK_ICON +
+        "In your notes: Send or End sends them all</p>";
+      if (marked) return written + actions;
       return (
         head +
         '<fieldset><legend class="sr-only">Choose your answer</legend>' +
@@ -3267,22 +3301,9 @@ export function createArtifactSdk(
         '<label class="question-choice">' +
         radio("other", card.selection === "other") +
         '<span class="question-option"><span>Other</span><small>Write your own answer.</small></span></label>' +
-        '<div class="written-answer"' +
-        (card.selection === "other" ? "" : " hidden") +
-        '><div class="lavish-box"></div><p class="muted lavish-hint" role="status" hidden></p></div>' +
-        '</fieldset><div class="card-actions"><button class="primary send-decision" type="submit"' +
-        disabled +
-        ">" +
-        SEND_ICON +
-        'Send</button><button class="end-decision" type="submit"' +
-        disabled +
-        ">" +
-        EXIT_ICON +
-        'End</button></div><p class="question-pending question-outcome delivery" role="status"' +
-        (card.pending ? "" : " hidden") +
-        ">" +
-        CLOCK_ICON +
-        "In your notes: Send or End sends them all</p>"
+        written +
+        "</fieldset>" +
+        actions
       );
     }
 
@@ -3291,6 +3312,20 @@ export function createArtifactSdk(
     function closedHtml() {
       const mark = noteMark(card);
       const written = !question.options.includes(card.answered);
+      const outcome =
+        '<p class="question-outcome delivery' +
+        mark.tone +
+        '" role="status">' +
+        mark.icon +
+        escapeAnnotationText(mark.trouble || mark.label) +
+        "</p>";
+      // The page's own options show what was chosen (paintMarks); a written answer shows here.
+      if (marked)
+        return (
+          (written
+            ? '<p class="inline-written"><strong>Other:</strong> ' + escapeAnnotationText(card.answered) + "</p>"
+            : "") + outcome
+        );
       return (
         head +
         '<fieldset disabled><legend class="sr-only">Your answer</legend>' +
@@ -3315,13 +3350,23 @@ export function createArtifactSdk(
             escapeAnnotationText(card.answered) +
             "</small></span></label>"
           : "") +
-        '</fieldset><p class="question-outcome delivery' +
-        mark.tone +
-        '" role="status">' +
-        mark.icon +
-        escapeAnnotationText(mark.trouble || mark.label) +
-        "</p>"
+        "</fieldset>" +
+        outcome
       );
+    }
+
+    // The page's own options as the radio group: which one is picked (or, once answered, chosen),
+    // which one Tab reaches, and, once answered, that none can be picked again.
+    function paintMarks() {
+      if (!marked) return;
+      const shown = card.answered ? "option:" + card.answered : card.selection;
+      const focusable = marked.items.find((item) => shown === "option:" + item.value) || marked.items[0];
+      for (const item of marked.items) {
+        item.el.setAttribute("aria-checked", String(shown === "option:" + item.value));
+        item.el.tabIndex = item === focusable ? 0 : -1;
+        if (card.answered) item.el.setAttribute("aria-disabled", "true");
+        else item.el.removeAttribute("aria-disabled");
+      }
     }
 
     const card = {
@@ -3353,6 +3398,7 @@ export function createArtifactSdk(
         }
         form.innerHTML = card.answered ? closedHtml() : openHtml();
         if (!card.answered) mountWrittenAnswer();
+        paintMarks();
       },
       // What the chrome says of the answer's note. Taken out of the notes before it went, the
       // question is open again; on its way, the card closes on what was chosen.
@@ -3439,6 +3485,11 @@ export function createArtifactSdk(
       }
       const pendingLine = /** @type {HTMLElement | null} */ (form.querySelector(".question-pending"));
       if (pendingLine) pendingLine.hidden = !card.pending;
+      const other = form.querySelector(".other-answer");
+      if (other) other.setAttribute("aria-pressed", String(card.selection === "other"));
+      const hint = /** @type {HTMLElement | null} */ (form.querySelector(".inline-hint"));
+      if (hint) hint.hidden = Boolean(card.selection);
+      paintMarks();
     }
 
     // The answer is one of his notes from the moment he gives it, so any Send carries it with the
@@ -3474,10 +3525,9 @@ export function createArtifactSdk(
       card.pendingImages = imagesKey;
     }
 
-    form.addEventListener("change", (event) => {
-      const control = /** @type {HTMLInputElement | null} */ (event.target);
-      if (card.answered || !control || control.name !== "answer" || !control.checked) return;
-      card.selection = String(control.value);
+    function select(selection) {
+      if (card.answered) return;
+      card.selection = selection;
       noteAnswer();
       syncControls();
       // Whether the written answer's images hold a send back turns on what is picked.
@@ -3485,7 +3535,33 @@ export function createArtifactSdk(
       scheduleReviewStateReport();
       // Other puts him in its box, ready to write or dictate.
       if (card.selection === "other") card.box?.textarea.focus();
+    }
+
+    form.addEventListener("change", (event) => {
+      const control = /** @type {HTMLInputElement | null} */ (event.target);
+      if (!control || control.name !== "answer" || !control.checked) return;
+      select(String(control.value));
     });
+    if (marked) {
+      // Other opens the written answer, and pressed again closes it with nothing picked.
+      form.addEventListener("click", (event) => {
+        if (!(event.target instanceof Element) || !event.target.closest(".other-answer")) return;
+        select(card.selection === "other" ? "" : "other");
+      });
+      for (const item of marked.items) item.el.addEventListener("click", () => select("option:" + item.value));
+      // A radio group's keys: Space and Enter pick the option in focus, and the arrows, Home and
+      // End move to another and pick it.
+      marked.group.addEventListener("keydown", (event) => {
+        const at = marked.items.findIndex((item) => item.el === event.target);
+        if (at < 0 || card.answered || event.altKey || event.ctrlKey || event.metaKey) return;
+        const next =
+          event.key === " " || event.key === "Enter" ? at : movedChoiceIndex(event.key, at, marked.items.length);
+        if (next < 0) return;
+        event.preventDefault();
+        marked.items[next].el.focus();
+        select("option:" + marked.items[next].value);
+      });
+    }
     // Send and End send every note, this answer with them; End ends the review in the same
     // request. An image that is not ready holds them back, as it holds a card.
     form.addEventListener("submit", (event) => {
@@ -3507,30 +3583,96 @@ export function createArtifactSdk(
     return card;
   }
 
-  function renderPageChoices() {
-    const declaration = document.querySelector("script[data-lavish-choices]");
-    if (!declaration || !declaration.parentElement) return;
-    const questions = parsePageChoices(declaration.textContent || "");
-    if (!questions.length) return;
-    ensureBoardFonts();
+  // The page's own elements that stand for a question's options, when it marks them: an element
+  // `data-lavish-choices-for` the question's id, holding one `data-lavish-choice` element for each
+  // option, named as declared. They become a radio group named by the question. A group that misses
+  // an option, names one twice or names one the question does not offer is left as it is.
+  function markedChoices(question) {
+    const group = [...document.querySelectorAll("[data-lavish-choices-for]")].find(
+      (el) => String(el.getAttribute("data-lavish-choices-for") || "").trim() === question.id,
+    );
+    if (!group || !group.parentElement) return null;
+    const items = [...group.querySelectorAll("[data-lavish-choice]")].map((el) => ({
+      el: /** @type {HTMLElement} */ (el),
+      value: String(el.getAttribute("data-lavish-choice") || "").trim(),
+    }));
+    if (
+      !marksEveryOption(
+        question,
+        items.map((item) => item.value),
+      )
+    )
+      return null;
+    group.setAttribute("role", "radiogroup");
+    if (!group.hasAttribute("aria-label") && !group.hasAttribute("aria-labelledby")) {
+      group.setAttribute("aria-label", question.question);
+    }
+    for (const item of items) item.el.setAttribute("role", "radio");
+    return { group, items };
+  }
+
+  // How a marked option shows that it can be picked, that it is picked, and where the keyboard
+  // is, over whatever the page drew it with.
+  function styleMarkedChoices() {
+    const style = document.createElement("style");
+    style.setAttribute("data-lavish-ui", "choice-marks");
+    style.textContent =
+      "[data-lavish-choice][role=radio]{cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}" +
+      "[data-lavish-choice][role=radio]:focus{outline:none}" +
+      "[data-lavish-choice][role=radio]:focus-visible{outline:2px solid " +
+      board.accent +
+      "!important;outline-offset:4px!important}" +
+      "@media (hover:hover){[data-lavish-choice][role=radio]:not([aria-disabled=true]):hover{box-shadow:0 0 0 1px " +
+      board.accent +
+      "}}" +
+      "[data-lavish-choice][role=radio][aria-checked=true]{box-shadow:0 0 0 3px " +
+      board.accent +
+      "!important}" +
+      "[data-lavish-choice][role=radio][aria-disabled=true]{cursor:default}" +
+      "[data-lavish-choice][role=radio][aria-disabled=true][aria-checked=false]{opacity:.5}";
+    document.head.appendChild(style);
+  }
+
+  // A host for question cards, drawn in the board's look in its own shadow root, right after
+  // `after`.
+  function choicesHost(after, isInline) {
     const host = document.createElement("div");
     host.className = "lavish-choices-root";
     host.setAttribute("data-lavish-ui", "choices");
-    declaration.parentElement.insertBefore(host, declaration.nextSibling);
+    /** @type {HTMLElement} */ (after.parentElement).insertBefore(host, after.nextSibling);
     const root = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent =
       ":host{all:initial}" +
       board.shadowCss +
       PAGE_BOX_CSS +
-      ':host{display:block;background:none}.lavish-choices{display:grid;gap:16px;max-width:820px;margin:32px auto;padding:0 16px 32px}.lavish-choices .question-card{background:var(--glass-bg),var(--hero-surface)}.lavish-choices fieldset{display:grid;gap:12px;min-width:0;margin:0;padding:0;border:0}.lavish-choices .goblin-avatar{display:block;flex:none;width:48px;height:48px;background:url("/assets/goblin-app.png") center / contain no-repeat}.lavish-choices .question-detail{max-width:72ch;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}.lavish-choices .end-decision{display:inline-flex;align-items:center;gap:8px;padding-inline:22px;white-space:nowrap;color:var(--red)}.lavish-choices .end-decision:not(:disabled){border-color:var(--red)}.lavish-choices .end-decision .icon{width:20px;height:20px}';
+      ':host{display:block;background:none}.lavish-choices{display:grid;gap:16px;max-width:820px;margin:32px auto;padding:0 16px 32px}.lavish-choices .question-card{background:var(--glass-bg),var(--hero-surface)}.lavish-choices fieldset{display:grid;gap:12px;min-width:0;margin:0;padding:0;border:0}.lavish-choices .goblin-avatar{display:block;flex:none;width:48px;height:48px;background:url("/assets/goblin-app.png") center / contain no-repeat}.lavish-choices .question-detail{max-width:72ch;color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}.lavish-choices .end-decision{display:inline-flex;align-items:center;gap:8px;padding-inline:22px;white-space:nowrap;color:var(--red)}.lavish-choices .end-decision:not(:disabled){border-color:var(--red)}.lavish-choices .end-decision .icon{width:20px;height:20px}' +
+      ".lavish-choices.inline{max-width:none;margin:16px 0 0;padding:0}.inline-answer{display:grid;gap:12px;min-width:0}.inline-answer .card-actions{justify-content:flex-start}.inline-answer .other-answer[aria-pressed=true]{border-color:var(--accent-green)}.inline-answer .inline-hint{margin:0}.inline-answer .inline-written{margin:0;overflow-wrap:anywhere}";
     root.appendChild(style);
     window.addEventListener("pagehide", watchBoardTips(root), { once: true });
     const list = document.createElement("div");
-    list.className = "lavish-choices";
+    list.className = isInline ? "lavish-choices inline" : "lavish-choices";
     root.appendChild(list);
+    return { host, list };
+  }
+
+  function renderPageChoices() {
+    const declaration = document.querySelector("script[data-lavish-choices]");
+    if (!declaration || !declaration.parentElement) return;
+    const questions = parsePageChoices(declaration.textContent || "");
+    if (!questions.length) return;
+    ensureBoardFonts();
+    /** @type {{ host: HTMLElement, list: HTMLElement } | null} */
+    let cards = null;
+    let isMarkStyled = false;
     for (const [index, question] of questions.entries()) {
-      const card = createChoiceCard(question, host, index);
+      const marked = markedChoices(question);
+      if (marked && !isMarkStyled) {
+        styleMarkedChoices();
+        isMarkStyled = true;
+      }
+      const { host, list } = marked ? choicesHost(marked.group, true) : (cards ||= choicesHost(declaration, false));
+      const card = createChoiceCard(question, host, index, marked);
       choiceCards.push(card);
       list.appendChild(card.form);
     }
