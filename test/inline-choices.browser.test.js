@@ -104,12 +104,13 @@ test(
       run("chrome-devtools-axi", ["click", `@${line.trim().split(/\s+/)[0].replace(/^uid=/, "")}`], chromeEnv);
     }
 
-    // The page as a reader and a screen reader find it, read until it is in the state the step
-    // waits for, with a cap.
+    // The page as a reader and a screen reader find it, read once the step has had time to land
+    // and read again a few times at most, a few seconds apart, until it is in the state the step
+    // waits for.
     /** @param {(seen: any) => boolean} [isReady] */
-    async function look(isReady = () => true, seconds = 20) {
-      const deadline = Date.now() + seconds * 1000;
-      for (;;) {
+    async function look(isReady = () => true, reads = 3) {
+      for (let read = 1; ; read += 1) {
+        await wait(2500);
         const shot = snapshot();
         const radio = (name) => lineOf(shot, new RegExp(`radio "${name}\\b`));
         const send = lineOf(shot, /button "Send"/);
@@ -120,8 +121,7 @@ test(
           send: send ? (/\bdisabled\b/.test(send) ? "disabled" : "enabled") : "absent",
           questionCard: /\basks\b/.test(shot) || /radio "Other/.test(shot),
         };
-        if (isReady(seen) || Date.now() > deadline) return seen;
-        await wait(800);
+        if (isReady(seen) || read >= reads) return seen;
       }
     }
 
@@ -144,7 +144,7 @@ test(
       assert.ok(url, output);
       run("chrome-devtools-axi", ["emulate", "--viewport", viewport], chromeEnv);
       run("chrome-devtools-axi", ["open", url], chromeEnv);
-      const opened = await look((seen) => seen.radios === 3, 40);
+      const opened = await look((seen) => seen.radios === 3, 8);
       return { artifact, opened };
     }
 
