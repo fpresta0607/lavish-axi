@@ -1438,7 +1438,11 @@ export function createArtifactSdk(
 
   // A page's own option that Scrawl made part of a radio group picks the option, as an action does.
   function isLavishAction(el) {
-    return !!(el && el.closest && el.closest("[data-lavish-action],[data-lavish-choice][role=radio]"));
+    return !!(
+      el &&
+      el.closest &&
+      (el.closest("[data-lavish-action]") || el.closest("[data-lavish-choice][role=radio]"))
+    );
   }
 
   // Native interactive controls (radios, checkboxes, inputs, selects, buttons,
